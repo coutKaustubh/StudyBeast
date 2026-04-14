@@ -11,9 +11,14 @@ import '../widgets/circular_timer.dart';
 import 'quiz_result_screen.dart';
 
 class QuizScreen extends StatefulWidget {
-  const QuizScreen({super.key, this.secondsPerQuestion = 30});
+  const QuizScreen({
+    super.key,
+    this.secondsPerQuestion = 30,
+    this.materialIds,
+  });
 
   final int secondsPerQuestion;
+  final List<int>? materialIds;
 
   @override
   State<QuizScreen> createState() => _QuizScreenState();

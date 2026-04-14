@@ -12,6 +12,7 @@ import '../providers/scan_context_provider.dart';
 import '../utils/app_page_route.dart';
 import '../widgets/animated_card.dart';
 import '../widgets/shimmer_card.dart';
+import 'analytics_screen.dart';
 import 'flashcard_screen.dart';
 import 'quiz_screen.dart';
 
@@ -48,7 +49,155 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _openQuizSettings(BuildContext context) async {
+  Future<List<int>?> _pickMaterialsForAction() async {
+    if (_materials.isEmpty) {
+      if (!mounted) return null;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Scan some notes first to start a quiz')));
+      return null;
+    }
+    if (_materials.length == 1) {
+      final onlyId = (_materials.first['id'] as int?) ?? 0;
+      if (onlyId > 0) return [onlyId];
+      return null;
+    }
+    return _showMaterialSelectionSheet();
+  }
+
+  Future<List<int>?> _showMaterialSelectionSheet() async {
+    final items = _materials
+        .map((m) => (
+              id: (m['id'] as int?) ?? -1,
+              title: (m['title'] as String?) ?? 'Untitled scan',
+              createdAt: (m['created_at'] as String?) ?? '',
+              qCount: ((m['question_count'] as num?) ?? 0).toInt(),
+            ))
+        .where((m) => m.id > 0)
+        .toList();
+    if (items.isEmpty) return null;
+
+    return showModalBottomSheet<List<int>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) {
+        var selected = items.map((e) => e.id).toSet();
+        var mode = 'all';
+        return StatefulBuilder(
+          builder: (ctx, setSt) {
+            final selectedCount = selected.length;
+            final totalQuestions = items.where((e) => selected.contains(e.id)).fold<int>(0, (a, b) => a + b.qCount);
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Select study material', style: TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  const Text('Choose which scans to include', style: TextStyle(color: AppColors.textSecondary)),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('All'),
+                        selected: mode == 'all',
+                        onSelected: (_) => setSt(() {
+                          mode = 'all';
+                          selected = items.map((e) => e.id).toSet();
+                        }),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Custom'),
+                        selected: mode == 'custom',
+                        onSelected: (_) => setSt(() => mode = 'custom'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: items.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 6),
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        final checked = selected.contains(item.id);
+                        final dt = DateTime.tryParse(item.createdAt);
+                        final dateStr = dt != null ? DateFormat.yMMMd().format(dt.toLocal()) : '—';
+                        return Material(
+                          color: AppColors.surface.withValues(alpha: 0.4),
+                          borderRadius: BorderRadius.circular(12),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setSt(() {
+                              mode = 'custom';
+                              if (checked) {
+                                selected.remove(item.id);
+                              } else {
+                                selected.add(item.id);
+                              }
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                              child: Row(
+                                children: [
+                                  Checkbox(
+                                    value: checked,
+                                    onChanged: (_) => setSt(() {
+                                      mode = 'custom';
+                                      if (checked) {
+                                        selected.remove(item.id);
+                                      } else {
+                                        selected.add(item.id);
+                                      }
+                                    }),
+                                    activeColor: AppColors.primary,
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(item.title, style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w700)),
+                                        const SizedBox(height: 2),
+                                        Text(dateStr, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                                      ],
+                                    ),
+                                  ),
+                                  Text('${item.qCount} Q', style: const TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '$selectedCount scans selected · $totalQuestions total questions',
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton(
+                    onPressed: selected.isEmpty ? null : () => Navigator.pop(ctx, selected.toList()),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(46),
+                      backgroundColor: selected.isEmpty ? AppColors.surface : AppColors.primary,
+                    ),
+                    child: const Text('Continue'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _openQuizSettings(BuildContext context, List<int> materialIds) async {
     final auth = context.read<AuthProvider>();
     final uid = auth.userId ?? 0;
     if (uid <= 0 || _subject == null) return;
@@ -130,6 +279,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
           questionCount: qCount,
           difficultyFilter: diff,
           types: types.toList(),
+          materialIds: materialIds,
         );
     if (!context.mounted) return;
     if (context.read<QuizProvider>().total == 0) {
@@ -137,7 +287,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
       return;
     }
     if (!context.mounted) return;
-    Navigator.of(context).push(buildSlideFadeRoute(QuizScreen(secondsPerQuestion: perQ)));
+    Navigator.of(context).push(buildSlideFadeRoute(QuizScreen(secondsPerQuestion: perQ, materialIds: materialIds)));
   }
 
   @override
@@ -190,29 +340,37 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                   context.read<HomeNavProvider>().setIndex(2);
                   Navigator.of(context).pop();
                 }),
-                _ActionTile(emoji: '🎯', title: 'Start Quiz', subtitle: 'Timed practice', onTap: () => _openQuizSettings(context)),
+                _ActionTile(
+                  emoji: '🎯',
+                  title: 'Start Quiz',
+                  subtitle: 'Timed practice',
+                  onTap: () async {
+                    final selectedIds = await _pickMaterialsForAction();
+                    if (selectedIds == null || selectedIds.isEmpty || !context.mounted) return;
+                    await _openQuizSettings(context, selectedIds);
+                  },
+                ),
                 _ActionTile(
                   emoji: '🃏',
                   title: 'Flashcards',
                   subtitle: 'Flip review',
-                  onTap: () => Navigator.of(context).push(buildSlideFadeRoute(FlashcardScreen(subjectId: s.id, subjectName: s.name))),
+                  onTap: () async {
+                    final selectedIds = await _pickMaterialsForAction();
+                    if (selectedIds == null || selectedIds.isEmpty || !context.mounted) return;
+                    Navigator.of(context).push(
+                      buildSlideFadeRoute(FlashcardScreen(subjectId: s.id, subjectName: s.name, materialIds: selectedIds)),
+                    );
+                  },
                 ),
                 _ActionTile(
                   emoji: '📊',
                   title: 'Analytics',
                   subtitle: 'This subject',
                   onTap: () async {
-                    final acc = await DbHelper.instance.accuracyForSubject(s.id);
-                    final qs = await DbHelper.instance.countQuestionsForSubject(s.id);
-                    if (!context.mounted) return;
-                    showDialog<void>(
-                      context: context,
-                      builder: (c) => AlertDialog(
-                        backgroundColor: AppColors.card,
-                        title: Text(s.name, style: const TextStyle(color: AppColors.textPrimary)),
-                        content: Text('Questions in bank: $qs\nPractice accuracy: ${acc.toStringAsFixed(0)}%', style: const TextStyle(color: AppColors.textSecondary)),
-                        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
-                      ),
+                    final selectedIds = await _pickMaterialsForAction();
+                    if (selectedIds == null || selectedIds.isEmpty || !context.mounted) return;
+                    Navigator.of(context).push(
+                      buildSlideFadeRoute(AnalyticsScreen(subjectId: s.id, subjectName: s.name, materialIds: selectedIds)),
                     );
                   },
                 ),
@@ -227,25 +385,19 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
               ..._materials.map((m) {
                 final title = m['title'] as String? ?? '';
                 final created = m['created_at'] as String? ?? '';
-                final mid = m['id'] as int;
-                return FutureBuilder<int>(
-                  future: DbHelper.instance.countQuestionsForMaterial(mid),
-                  builder: (context, snap) {
-                    final nq = snap.data ?? 0;
-                    final dt = DateTime.tryParse(created);
-                    final dateStr = dt != null ? DateFormat.yMMMd().format(dt.toLocal()) : '—';
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Material(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(14),
-                        child: ListTile(
-                          title: Text(title, style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-                          subtitle: Text('$dateStr · $nq questions', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                        ),
-                      ),
-                    );
-                  },
+                final nq = ((m['question_count'] as num?) ?? 0).toInt();
+                final dt = DateTime.tryParse(created);
+                final dateStr = dt != null ? DateFormat.yMMMd().format(dt.toLocal()) : '—';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Material(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.circular(14),
+                    child: ListTile(
+                      title: Text(title, style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+                      subtitle: Text('$dateStr · $nq questions', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                    ),
+                  ),
                 );
               }),
           ],

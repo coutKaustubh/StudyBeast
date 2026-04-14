@@ -6,10 +6,16 @@ import '../providers/flashcard_provider.dart';
 import '../widgets/flashcard_widget.dart';
 
 class FlashcardScreen extends StatefulWidget {
-  const FlashcardScreen({super.key, required this.subjectId, required this.subjectName});
+  const FlashcardScreen({
+    super.key,
+    required this.subjectId,
+    required this.subjectName,
+    this.materialIds,
+  });
 
   final int subjectId;
   final String subjectName;
+  final List<int>? materialIds;
 
   @override
   State<FlashcardScreen> createState() => _FlashcardScreenState();
@@ -23,7 +29,7 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<FlashcardProvider>().loadDeck(widget.subjectId);
+      context.read<FlashcardProvider>().loadDeck(widget.subjectId, materialIds: widget.materialIds);
     });
   }
 
@@ -124,7 +130,7 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
             Text('Known: ${fp.knownSession} · Review: ${fp.unknownSession}', style: const TextStyle(color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 20),
             FilledButton(
-              onPressed: () => fp.retryUnknownOnly(widget.subjectId),
+              onPressed: () => fp.retryUnknownOnly(widget.subjectId, materialIds: widget.materialIds),
               style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
               child: const Text('Retry unknown cards'),
             ),

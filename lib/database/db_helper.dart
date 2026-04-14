@@ -369,12 +369,18 @@ CREATE TABLE exam_countdowns (
 
   Future<List<Map<String, Object?>>> getMaterialsForSubject(int subjectId, {int limit = 20}) async {
     final db = await database;
-    return db.query(
-      'study_materials',
-      where: 'subject_id = ?',
-      whereArgs: [subjectId],
-      orderBy: 'created_at DESC',
-      limit: limit,
+    return db.rawQuery(
+      '''
+      SELECT m.id, m.title, m.created_at,
+             COALESCE(COUNT(q.id), 0) AS question_count
+      FROM study_materials m
+      LEFT JOIN questions q ON q.material_id = m.id
+      WHERE m.subject_id = ?
+      GROUP BY m.id
+      ORDER BY m.created_at DESC
+      LIMIT ?
+      ''',
+      [subjectId, limit],
     );
   }
 
@@ -473,6 +479,7 @@ CREATE TABLE exam_countdowns (
     required int limit,
     required String difficultyFilter,
     required List<String> types,
+    List<int>? materialIds,
   }) async {
     final db = await database;
     final typeList = types.isEmpty ? <String>['mcq', 'truefalse', 'fillinblank'] : types;
@@ -483,6 +490,12 @@ CREATE TABLE exam_countdowns (
       diffClause = ' AND difficulty = ?';
       args.add(difficultyFilter);
     }
+    var materialClause = '';
+    if (materialIds != null && materialIds.isNotEmpty) {
+      final materialPlaceholders = List.filled(materialIds.length, '?').join(',');
+      materialClause = ' AND material_id IN ($materialPlaceholders)';
+      args.addAll(materialIds);
+    }
     args.addAll(typeList);
     args.add(limit);
     return db.rawQuery(
@@ -490,6 +503,7 @@ CREATE TABLE exam_countdowns (
       SELECT * FROM questions
       WHERE subject_id = ? AND user_id = ?
       $diffClause
+      $materialClause
       AND question_type IN ($placeholders)
       ORDER BY RANDOM()
       LIMIT ?
@@ -516,6 +530,26 @@ CREATE TABLE exam_countdowns (
   Future<List<Map<String, Object?>>> getFlashcardsForSubject(int subjectId) async {
     final db = await database;
     return db.query('flashcards', where: 'subject_id = ?', whereArgs: [subjectId], orderBy: 'id ASC');
+  }
+
+  Future<List<Map<String, Object?>>> getQuestionsForMaterials(List<int> materialIds) async {
+    if (materialIds.isEmpty) return [];
+    final db = await database;
+    final placeholders = List.filled(materialIds.length, '?').join(',');
+    return db.rawQuery(
+      'SELECT * FROM questions WHERE material_id IN ($placeholders) ORDER BY id ASC',
+      materialIds,
+    );
+  }
+
+  Future<List<Map<String, Object?>>> getFlashcardsForMaterials(List<int> materialIds) async {
+    if (materialIds.isEmpty) return [];
+    final db = await database;
+    final placeholders = List.filled(materialIds.length, '?').join(',');
+    return db.rawQuery(
+      'SELECT * FROM flashcards WHERE material_id IN ($placeholders) ORDER BY id ASC',
+      materialIds,
+    );
   }
 
   Future<void> incrementFlashcardKnown(int id) async {

@@ -21,9 +21,12 @@ class FlashcardProvider extends ChangeNotifier {
   int get knownSession => _knownSession;
   int get unknownSession => _unknownSession;
 
-  Future<void> loadDeck(int subjectId) async {
-    final rows = await DbHelper.instance.getFlashcardsForSubject(subjectId);
+  Future<void> loadDeck(int subjectId, {List<int>? materialIds}) async {
+    final rows = (materialIds != null && materialIds.isNotEmpty)
+        ? await DbHelper.instance.getFlashcardsForMaterials(materialIds)
+        : await DbHelper.instance.getFlashcardsForSubject(subjectId);
     final list = rows.map(FlashcardModel.fromMap).toList();
+    list.removeWhere((c) => c.subjectId != subjectId);
     list.sort((a, b) {
       final wa = a.unknownCount - a.knownCount;
       final wb = b.unknownCount - b.knownCount;
@@ -72,11 +75,11 @@ class FlashcardProvider extends ChangeNotifier {
   bool get isFinished => _deck.isNotEmpty && _cursor >= _deck.length;
 
   /// Reload only unknown-heavy cards after a full pass.
-  Future<void> retryUnknownOnly(int subjectId) async {
-    await loadDeck(subjectId);
+  Future<void> retryUnknownOnly(int subjectId, {List<int>? materialIds}) async {
+    await loadDeck(subjectId, materialIds: materialIds);
     _deck.removeWhere((c) => c.unknownCount == 0);
     if (_deck.isEmpty) {
-      await loadDeck(subjectId);
+      await loadDeck(subjectId, materialIds: materialIds);
     }
     _cursor = 0;
     _knownSession = 0;

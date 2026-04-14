@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'dart:math';
 
 import '../database/db_helper.dart';
 import '../models/question_model.dart';
@@ -74,6 +75,7 @@ class QuizProvider extends ChangeNotifier {
     required int questionCount,
     required String difficultyFilter,
     required List<String> types,
+    List<int>? materialIds,
   }) async {
     _userId = userId;
     _subjectId = subjectId;
@@ -81,13 +83,32 @@ class QuizProvider extends ChangeNotifier {
     _difficulty = difficultyFilter;
     _index = 0;
     _reviews.clear();
-    final rows = await DbHelper.instance.pickQuestionsForQuiz(
-      subjectId: subjectId,
-      userId: userId,
-      limit: questionCount,
-      difficultyFilter: difficultyFilter,
-      types: types,
-    );
+    late final List<Map<String, Object?>> rows;
+    if (materialIds != null && materialIds.isNotEmpty) {
+      final all = await DbHelper.instance.getQuestionsForMaterials(materialIds);
+      final typeSet = (types.isEmpty ? <String>{'mcq', 'truefalse', 'fillinblank'} : types.map((e) => e.toLowerCase()).toSet());
+      final filtered = all.where((r) {
+        final sid = (r['subject_id'] as int?) ?? -1;
+        final uid = (r['user_id'] as int?) ?? -1;
+        if (sid != subjectId || uid != userId) return false;
+        if (difficultyFilter != 'all' && difficultyFilter.isNotEmpty) {
+          final d = (r['difficulty'] as String? ?? '').toLowerCase();
+          if (d != difficultyFilter.toLowerCase()) return false;
+        }
+        final t = (r['question_type'] as String? ?? '').toLowerCase();
+        return typeSet.contains(t);
+      }).toList();
+      filtered.shuffle(Random());
+      rows = filtered.take(questionCount).toList();
+    } else {
+      rows = await DbHelper.instance.pickQuestionsForQuiz(
+        subjectId: subjectId,
+        userId: userId,
+        limit: questionCount,
+        difficultyFilter: difficultyFilter,
+        types: types,
+      );
+    }
     _questions = rows.map(QuestionModel.fromMap).toList();
     notifyListeners();
   }

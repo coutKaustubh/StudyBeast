@@ -11,7 +11,16 @@ import '../widgets/shimmer_card.dart';
 import 'doubt_solver_screen.dart';
 
 class AnalyticsScreen extends StatefulWidget {
-  const AnalyticsScreen({super.key});
+  const AnalyticsScreen({
+    super.key,
+    this.subjectId,
+    this.subjectName,
+    this.materialIds,
+  });
+
+  final int? subjectId;
+  final String? subjectName;
+  final List<int>? materialIds;
 
   @override
   State<AnalyticsScreen> createState() => _AnalyticsScreenState();
@@ -23,7 +32,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final uid = context.read<AuthProvider>().userId ?? 0;
-      context.read<AnalyticsProvider>().refresh(uid);
+      context.read<AnalyticsProvider>().refresh(
+            uid,
+            subjectId: widget.subjectId,
+            materialIds: widget.materialIds,
+          );
     });
   }
 
@@ -50,30 +63,49 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final ap = context.watch<AnalyticsProvider>();
     final uid = auth.userId ?? 0;
 
-    return SafeArea(
-      child: RefreshIndicator(
-        color: AppColors.primary,
-        onRefresh: () => ap.refresh(uid),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          children: [
-            Text(AppStrings.progressHeading, style: const TextStyle(color: AppColors.textPrimary, fontSize: 26, fontWeight: FontWeight.w800)),
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: widget.subjectName == null
+          ? null
+          : AppBar(
+              backgroundColor: AppColors.background,
+              iconTheme: const IconThemeData(color: AppColors.textPrimary),
+              title: Text(
+                widget.subjectName!,
+                style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w700),
+              ),
+            ),
+      body: SafeArea(
+        child: RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: () => ap.refresh(
+            uid,
+            subjectId: widget.subjectId,
+            materialIds: widget.materialIds,
+          ),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            children: [
+            Text(
+              widget.subjectName == null ? AppStrings.progressHeading : '${widget.subjectName} analytics',
+              style: const TextStyle(color: AppColors.textPrimary, fontSize: 26, fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
                 _chip(AppStrings.filterWeek, ap.timeFilter == 'week', () {
                   ap.setFilter('week');
-                  ap.refresh(uid);
+                  ap.refresh(uid, subjectId: widget.subjectId, materialIds: widget.materialIds);
                 }),
                 const SizedBox(width: 8),
                 _chip(AppStrings.filterMonth, ap.timeFilter == 'month', () {
                   ap.setFilter('month');
-                  ap.refresh(uid);
+                  ap.refresh(uid, subjectId: widget.subjectId, materialIds: widget.materialIds);
                 }),
                 const SizedBox(width: 8),
                 _chip(AppStrings.filterAll, ap.timeFilter == 'all', () {
                   ap.setFilter('all');
-                  ap.refresh(uid);
+                  ap.refresh(uid, subjectId: widget.subjectId, materialIds: widget.materialIds);
                 }),
               ],
             ),
@@ -253,7 +285,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
               onTap: () => Navigator.of(context).push(buildSlideFadeRoute(const DoubtSolverScreen())),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );

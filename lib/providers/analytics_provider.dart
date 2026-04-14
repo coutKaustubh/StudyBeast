@@ -33,33 +33,113 @@ class AnalyticsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> refresh(int userId) async {
+  Future<void> refresh(
+    int userId, {
+    int? subjectId,
+    List<int>? materialIds,
+  }) async {
     if (userId <= 0) return;
     loading = true;
     notifyListeners();
 
     final db = DbHelper.instance;
-    final since = _sinceIso(_filter);
-    final sessions = since == null ? await db.getAllQuizSessionsForUser(userId) : await db.getQuizSessionsForUserSince(userId, since);
+    final hasMaterialFilter = materialIds != null && materialIds.isNotEmpty;
+    final isScoped = subjectId != null || hasMaterialFilter;
+    if (!isScoped) {
+      final since = _sinceIso(_filter);
+      final sessions = since == null ? await db.getAllQuizSessionsForUser(userId) : await db.getQuizSessionsForUserSince(userId, since);
 
-    sessionsCount = sessions.length;
-    var totQ = 0, cor = 0;
-    for (final s in sessions) {
-      totQ += (s['total_questions'] as int?) ?? 0;
-      cor += (s['correct_answers'] as int?) ?? 0;
+      sessionsCount = sessions.length;
+      var totQ = 0, cor = 0;
+      for (final s in sessions) {
+        totQ += (s['total_questions'] as int?) ?? 0;
+        cor += (s['correct_answers'] as int?) ?? 0;
+      }
+      overallAccuracy = totQ == 0 ? 0 : (cor * 100.0) / totQ;
+
+      final rows = await db.getSubjectAccuracyFromSessions(userId);
+      subjectPoints = rows.map((r) {
+        final tq = (r['total_q'] as int?) ?? 0;
+        final cq = (r['correct_q'] as int?) ?? 0;
+        final acc = tq == 0 ? 0.0 : (cq * 100.0) / tq;
+        return SubjectAccuracyPoint(name: r['name'] as String? ?? '', accuracy: acc, totalAnswered: tq);
+      }).where((p) => p.name.isNotEmpty).toList();
+    } else {
+      final sqlite = await db.database;
+      final args = <Object?>[userId];
+      var where = 'q.user_id = ?';
+      if (subjectId != null) {
+        where += ' AND q.subject_id = ?';
+        args.add(subjectId);
+      }
+      if (hasMaterialFilter) {
+        final placeholders = List.filled(materialIds.length, '?').join(',');
+        where += ' AND q.material_id IN ($placeholders)';
+        args.addAll(materialIds);
+      }
+      final totals = await sqlite.rawQuery(
+        '''
+        SELECT COALESCE(SUM(q.times_seen), 0) AS seen,
+               COALESCE(SUM(q.times_correct), 0) AS correct
+        FROM questions q
+        WHERE $where
+        ''',
+        args,
+      );
+      final seen = (totals.first['seen'] as int?) ?? 0;
+      final correct = (totals.first['correct'] as int?) ?? 0;
+      overallAccuracy = seen == 0 ? 0 : (correct * 100.0) / seen;
+      sessionsCount = seen;
+
+      final subRows = await sqlite.rawQuery(
+        '''
+        SELECT s.name AS name,
+               COALESCE(SUM(q.times_seen), 0) AS total_q,
+               COALESCE(SUM(q.times_correct), 0) AS correct_q
+        FROM questions q
+        LEFT JOIN subjects s ON s.id = q.subject_id
+        WHERE $where
+        GROUP BY q.subject_id
+        ORDER BY s.name COLLATE NOCASE ASC
+        ''',
+        args,
+      );
+      subjectPoints = subRows.map((r) {
+        final tq = (r['total_q'] as int?) ?? 0;
+        final cq = (r['correct_q'] as int?) ?? 0;
+        final acc = tq == 0 ? 0.0 : (cq * 100.0) / tq;
+        return SubjectAccuracyPoint(name: r['name'] as String? ?? '', accuracy: acc, totalAnswered: tq);
+      }).where((p) => p.name.isNotEmpty).toList();
     }
-    overallAccuracy = totQ == 0 ? 0 : (cor * 100.0) / totQ;
-
-    final rows = await db.getSubjectAccuracyFromSessions(userId);
-    subjectPoints = rows.map((r) {
-      final tq = (r['total_q'] as int?) ?? 0;
-      final cq = (r['correct_q'] as int?) ?? 0;
-      final acc = tq == 0 ? 0.0 : (cq * 100.0) / tq;
-      return SubjectAccuracyPoint(name: r['name'] as String? ?? '', accuracy: acc, totalAnswered: tq);
-    }).where((p) => p.name.isNotEmpty).toList();
 
     studyMinutes7 = await db.getStudyMinutesLast7Days(userId);
-    weakQuestions = await db.getWeakQuestionsForUser(userId, limit: 25);
+    if (isScoped) {
+      final sqlite = await db.database;
+      final args = <Object?>[userId];
+      var where = 'q.user_id = ? AND q.times_seen > 0 AND (q.times_seen - q.times_correct) >= 2';
+      if (subjectId != null) {
+        where += ' AND q.subject_id = ?';
+        args.add(subjectId);
+      }
+      if (hasMaterialFilter) {
+        final placeholders = List.filled(materialIds.length, '?').join(',');
+        where += ' AND q.material_id IN ($placeholders)';
+        args.addAll(materialIds);
+      }
+      weakQuestions = await sqlite.rawQuery(
+        '''
+        SELECT q.*, s.name AS subject_name
+        FROM questions q
+        LEFT JOIN subjects s ON s.id = q.subject_id
+        WHERE $where
+        ORDER BY (q.times_seen - q.times_correct) DESC
+        LIMIT 25
+        ''',
+        args,
+      );
+    } else {
+      weakQuestions = await db.getWeakQuestionsForUser(userId, limit: 25);
+    }
 
     SubjectAccuracyPoint? best;
     for (final p in subjectPoints) {
@@ -68,7 +148,7 @@ class AnalyticsProvider extends ChangeNotifier {
     }
     bestSubjectName = best?.name;
 
-    mostImprovedName = await _computeMostImproved(db, userId);
+    mostImprovedName = isScoped ? null : await _computeMostImproved(db, userId);
 
     aiInsight = '';
     loading = false;
