@@ -1,0 +1,46 @@
+name: studybeast
+description: StudyBeast — AI powered exam preparation for Indian students.
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  sqflite: ^2.3.0
+  path: ^1.9.0
+  google_generative_ai: ^0.4.3
+  flutter_local_notifications: ^17.0.0
+  shared_preferences: ^2.2.0
+  image_picker: ^1.1.0
+  permission_handler: ^11.3.0
+  fl_chart: ^0.68.0
+  intl: ^0.19.0
+  camera: ^0.11.0
+  shimmer: ^3.0.0
+  lottie: ^3.1.0
+  provider: ^6.1.2
+  crypto: ^3.0.3
+  timezone: ^0.9.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/app_icon.png
+  min_sdk_android: 21
+  # Optional: solid background behind your logo on Android adaptive icons
+  adaptive_icon_background: "#0F172A"
+  adaptive_icon_foreground: assets/app_icon.png
+
+flutter:
+  uses-material-design: true
